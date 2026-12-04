@@ -142,3 +142,33 @@ test('sessão arquivada pode ser retomada no mesmo registro com diário preserva
  assert.deepEqual(entry.sessionJournal.map(x=>x.text),['Primeira parte','Segunda parte']);
  assert.equal(checkMesa(m),m);
 });
+
+test('falha no local inicial não cria sessão nem registro',()=>{
+ const {m,campaign,map}=fixture();
+ const before=structuredClone(m);
+ assert.throws(()=>startSession(m,campaign.id,'',{map:map.id,cell:'40,40'}),/coordenadas/);
+ assert.deepEqual(m,before);
+ assert.throws(()=>startSession(m,campaign.id,'',{cell:'3,5'}),/Selecione um mapa/);
+ assert.deepEqual(m,before);
+ const valid=startSession(m,campaign.id,'',{map:map.id,cell:'3,5'});
+ assert.equal(valid.cell,'3,5');
+ assert.equal(m.entries.length,1);
+ assert.equal(checkMesa(m),m);
+});
+test('falha no limite de viagens não altera o diário e repetir arquiva uma vez',()=>{
+ const {m,campaign}=fixture();
+ const entry=newSessionEntry(m,campaign.id,{name:'Registro de sessão'});
+ startSession(m,campaign.id,entry.id);
+ addSessionNote(m,'Anotação que deve ser arquivada apenas uma vez.');
+ const trip={id:'trip'};
+ entry.sessionTravel=Array(10000).fill(trip);
+ m.session.travelLog=[trip];
+ const before=structuredClone(m);
+ assert.throws(()=>finishSession(m),/Histórico de viagens arquivado está cheio/);
+ assert.deepEqual(m,before);
+ entry.sessionTravel.pop();
+ finishSession(m);
+ assert.equal(m.session,null);
+ assert.equal(entry.sessionJournal.length,1);
+ assert.equal(entry.sessionTravel.length,10000);
+});
