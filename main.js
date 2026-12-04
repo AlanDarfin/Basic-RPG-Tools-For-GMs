@@ -5455,12 +5455,16 @@ function startSession(m,campaign,entry='',options={}){
  requireMesa(!m.session,'Finalize a sessão atual antes de iniciar outra.');
  const c=m.campaigns.find(x=>x.id===campaign);
  requireMesa(!!c,'Escolha uma campanha existente.');
- const chosen=entry?m.entries.find(x=>x.id===entry):newSessionEntry(m,campaign,options);
+ // A rejected location or validation must not leave behind a session or entry.
+ const draft={...m,entries:entry?m.entries:m.entries.slice()};
+ const chosen=entry?m.entries.find(x=>x.id===entry):newSessionEntry(draft,campaign,options);
  requireMesa(chosen&&chosen.campaign===campaign&&chosen.kind==='session','Escolha um registro do tipo Sessão da campanha.');
- m.session={id:uid('session'),status:'active',campaign,entry:chosen.id,
+ draft.session={id:uid('session'),status:'active',campaign,entry:chosen.id,
    map:'',cell:'',startedAt:nowString(),journal:[]};
- if(options.map)setSessionLocation(m,options.map,options.cell||'');
- checkSession(m);
+ if(options.map||options.cell)setSessionLocation(draft,options.map||'',options.cell||'');
+ checkSession(draft);
+ if(!entry)m.entries.push(chosen);
+ m.session=draft.session;
  return m.session;
 }
 function setSessionStatus(m,status){
@@ -5497,14 +5501,15 @@ function finishSession(m){
  requireMesa(!!entry,'Registro da sessão não encontrado.');
  const location=s.map?'\nLocal: '+(m.atlas?.maps.find(x=>x.id===s.map)?.name||s.map)+(s.cell?' ('+s.cell+')':''):'';
  const lines=s.journal.slice().reverse().map(n=>'- '+n.time.slice(0,16).replace('T',' ')+' · '+n.text.replace(/\n/g,' / '));
- // Archive the complete structured diary independently of summary size.
- entry.sessionJournal ||= [];
- requireMesa(entry.sessionJournal.length+s.journal.length<=10000,'Diário do registro cheio. Exporte o histórico antes de acrescentar outra sessão.');
- entry.sessionJournal.push(...s.journal.slice().reverse());
- entry.sessionTravel ||= [];
- requireMesa(entry.sessionTravel.length+(s.travelLog?.length||0)<=10000,
+ // Check both limits before mutating either archive so retrying cannot duplicate notes.
+ const archivedJournal=entry.sessionJournal||[];
+ const archivedTravel=entry.sessionTravel||[];
+ const travel=s.travelLog||[];
+ requireMesa(archivedJournal.length+s.journal.length<=10000,'Diário do registro cheio. Exporte o histórico antes de acrescentar outra sessão.');
+ requireMesa(archivedTravel.length+travel.length<=10000,
    'Histórico de viagens arquivado está cheio. Exporte o registro antes de finalizar.');
- entry.sessionTravel.push(...(s.travelLog||[]));
+ entry.sessionJournal=archivedJournal.concat(s.journal.slice().reverse());
+ entry.sessionTravel=archivedTravel.concat(travel);
  const note=('\n\n### Diário da sessão'+location+'\n'+(lines.length?lines.join('\n'):'Sem anotações.'));
  const max=10000;
  const previous=String(entry.summary||'').slice(0,max);
